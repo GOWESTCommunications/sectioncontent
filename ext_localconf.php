@@ -1,23 +1,18 @@
 <?php
-if (!defined('TYPO3_MODE')) {
-    die('Access denied.');
-}
+defined('TYPO3') or die();
 
-$extConfiguration = unserialize($GLOBALS['TYPO3_CONF_VARS']['EXT']['extConf']['sectioncontent']);
-$actionNotToCache = '';
-if ($extConfiguration['ENABLECACHE'] == '0') {
-    $actionNotToCache = 'index';
-}
-
+/*
+ * The plugin is cached. Up to TYPO3 10 this code read the setting ENABLECACHE from
+ * $GLOBALS['TYPO3_CONF_VARS']['EXT']['extConf'], which TYPO3 no longer fills, so the setting never
+ * had an effect and the plugin was always cached. This is kept as it was.
+ */
 \TYPO3\CMS\Extbase\Utility\ExtensionUtility::configurePlugin(
-    'GoWest.sectioncontent',
+    'Sectioncontent',
     'Pi1',
     [
-        'Teaser' => 'index',
+        \GoWest\Sectioncontent\Controller\TeaserController::class => 'index',
     ],
-    [
-        'Teaser' => $actionNotToCache,
-    ]
+    []
 );
 
 // Constants

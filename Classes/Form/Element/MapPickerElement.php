@@ -6,6 +6,11 @@ use TYPO3\CMS\Backend\Form\Element\AbstractFormElement;
 
 class MapPickerElement extends AbstractFormElement
 {
+    /**
+     * @var string
+     */
+    protected $mapsApiKey = '';
+
     public function render()
     {
         // Custom TCA properties and other data can be found in $this->data, for example the above

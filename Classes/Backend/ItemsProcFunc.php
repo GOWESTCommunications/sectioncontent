@@ -12,7 +12,7 @@ class ItemsProcFunc
     public function sectioncontentLayouts(array &$config)
     {
         $config['items'] =
-            $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['sectioncontent_pi1']['layouts']
+            !empty($GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['sectioncontent_pi1']['layouts'])
             ? $GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['sectioncontent_pi1']['layouts']
             : [
                 ['Default', 'default'],

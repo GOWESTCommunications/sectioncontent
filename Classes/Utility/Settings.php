@@ -42,12 +42,19 @@ class Settings
 
     /**
      * @var \TYPO3\CMS\Extbase\Configuration\ConfigurationManagerInterface
-     * @TYPO3\CMS\Extbase\Annotation\Inject
      */
     protected $configurationManager = null;
 
+    public function injectConfigurationManager(\TYPO3\CMS\Extbase\Configuration\ConfigurationManagerInterface $configurationManager): void
+    {
+        $this->configurationManager = $configurationManager;
+    }
+
     /**
      * Initialize this settings utility
+     *
+     * Called by renderConfigurationArray(): the dependency injection of TYPO3 11 does not call
+     * initializeObject(), and the content object has to be the one of the plugin that is rendered.
      *
      * @return void
      */
@@ -65,6 +72,7 @@ class Settings
      */
     public function renderConfigurationArray(array $settings)
     {
+        $this->initializeObject();
         $settings = $this->enhanceSettingsWithTypoScript($this->makeConfigurationArrayRenderable($settings));
         $result = array();
 
@@ -97,7 +105,7 @@ class Settings
         $typoscript = $this->configurationManager->getConfiguration(
             \TYPO3\CMS\Extbase\Configuration\ConfigurationManagerInterface::CONFIGURATION_TYPE_FULL_TYPOSCRIPT
         );
-        $typoscript = $typoscript['plugin.'][$extkey . '.']['settings.'];
+        $typoscript = $typoscript['plugin.'][$extkey . '.']['settings.'] ?? null;
         foreach ($settings as $key => $setting) {
             if ($setting === '' && is_array($typoscript) && array_key_exists($key, $typoscript)) {
                 $settings[$key] = $typoscript[$key];

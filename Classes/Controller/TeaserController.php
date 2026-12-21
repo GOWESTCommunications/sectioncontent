@@ -26,17 +26,17 @@ namespace GoWest\Sectioncontent\Controller;
  *  This copyright notice MUST APPEAR in all copies of the script!
  ***************************************************************/
 
-use TYPO3\CMS\Core\Utility\GeneralUtility;
-use TYPO3\CMS\Extbase\Persistence\QueryInterface;
-use TYPO3\CMS\Extbase\Mvc\View\JsonView;
-use TYPO3\CMS\Core\Database\ConnectionPool;
-use TYPO3\CMS\Core\Database\Connection;
-use TYPO3\CMS\Core\Context\Context;
-use TYPO3\CMS\Extbase\Object\ObjectManager;
-use TYPO3\CMS\Extbase\Service\ImageService;
-use TYPO3\CMS\Extbase\Mvc\Web\Routing\UriBuilder;
-use TYPO3\CMS\Frontend\ContentObject\ContentObjectRenderer;
 use FriendsOfTYPO3\Headless\Utility\FileUtility;
+use GoWest\Sectioncontent\Utility\Settings;
+use Psr\Http\Message\ResponseInterface;
+use TYPO3\CMS\Core\Context\Context;
+use TYPO3\CMS\Core\Context\LanguageAspect;
+use TYPO3\CMS\Core\Database\Connection;
+use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
+use TYPO3\CMS\Extbase\Mvc\View\JsonView;
+use TYPO3\CMS\Extbase\Service\ImageService;
+use TYPO3\CMS\Frontend\ContentObject\ContentObjectRenderer;
 
 /**
  * Controller for the Teaser object
@@ -57,12 +57,77 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
     protected $currentPageUid = null;
 
     /**
-     * @var \GoWest\Sectioncontent\Utility\Settings
-     * @TYPO3\CMS\Extbase\Annotation\Inject
+     * @var Settings
      */
     protected $settingsUtility;
 
+    /**
+     * @var ImageService
+     */
+    protected $imageService;
+
     protected $defaultViewObjectName = JsonView::class;
+
+    /**
+     * @var ContentObjectRenderer
+     */
+    protected $contentObject;
+
+    /**
+     * @var LanguageAspect
+     */
+    protected $languageAspect;
+
+    /**
+     * @var int
+     */
+    protected $sys_language_uid = 0;
+
+    /**
+     * @var Connection[]
+     */
+    protected $dbConnections = [];
+
+    /**
+     * State of the current indexAction()
+     */
+    protected $includePages = [];
+    protected $excludePages = [];
+    protected $pages = [];
+    protected $allPages = [];
+    protected $onlyIncluded = false;
+    protected $selectFields = [];
+    protected $baseQuery = '';
+    protected $baseQueryRaw = '';
+    protected $baseQueryCustomUids = '';
+    protected $baseQueryRecursive = '';
+    protected $rootPageUids;
+    protected $rootPageUidsArr = [];
+    protected $orderBy = '';
+    protected $orderDirection = '';
+    protected $limit = 0;
+    protected $offset = 0;
+    protected $addWhere = '';
+    protected $specialAddWhere = '';
+    protected $fileReferences = [];
+    protected $fileReferenceQuery = '';
+    protected $categories = [];
+    protected $categoryQuery = '';
+
+    /**
+     * Not set anywhere; only used by the unused getAllFilterCategories()
+     */
+    protected $categoryRepository;
+
+    public function injectSettingsUtility(Settings $settingsUtility): void
+    {
+        $this->settingsUtility = $settingsUtility;
+    }
+
+    public function injectImageService(ImageService $imageService): void
+    {
+        $this->imageService = $imageService;
+    }
 
     /** Category Mode: Or */
     const CATEGORY_MODE_OR = 1;
@@ -84,9 +149,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
      */
     public function initializeAction()
     {
-        $this->objectManager = GeneralUtility::makeInstance(ObjectManager::class);
         $this->contentObject = GeneralUtility::makeInstance(ContentObjectRenderer::class);
-        $this->imageService = $this->objectManager->get(ImageService::class);
         $this->settings = $this->settingsUtility->renderConfigurationArray($this->settings);
         $this->languageAspect = GeneralUtility::makeInstance(Context::class)->getAspect('language');
         $this->sys_language_uid = $this->languageAspect->getId();
@@ -97,16 +160,20 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
         ];
         
         foreach($this->settings as $key => $val) {
-            $this->settings[$key] = trim($val);
+            // PHP 7.4 turned non-string values like arrays into null here (trim() with a warning)
+            $this->settings[$key] = is_array($val) || is_object($val) ? null : trim((string)$val);
         }
     }
 
     /**
      * Displays teasers
      *
-     * @return void
+     * Returns the teasers as JSON. The response has no Content-Type header on purpose: with one, the
+     * Extbase bootstrap of TYPO3 11 would change the Content-Type of the whole (JSON) page.
+     *
+     * @return ResponseInterface
      */
-    public function indexAction()
+    public function indexAction(): ResponseInterface
     {
 
         $this->currentPageUid = $GLOBALS['TSFE']->id;
@@ -263,7 +330,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
             ";
         }
 
-        switch ($this->settings['source']) {
+        switch ($this->settings['source'] ?? null) {
             default:
             case 'thisChildren':
                 $this->rootPageUids = $this->currentPageUid;
@@ -276,22 +343,22 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
                 break;
 
             case 'custom':
-                $this->rootPageUids = $this->settings['customPages'];
+                $this->rootPageUids = $this->settings['customPages'] ?? null;
                 $this->baseQuery = $this->baseQueryCustomUids;
                 break;
 
             case 'customChildren':
-                $this->rootPageUids = $this->settings['customPages'];
+                $this->rootPageUids = $this->settings['customPages'] ?? null;
                 $this->baseQuery = $this->baseQuery;
                 break;
 
             case 'customChildrenRecursively':
-                $this->rootPageUids = $this->settings['customPages'];
+                $this->rootPageUids = $this->settings['customPages'] ?? null;
                 $this->baseQuery = $this->baseQueryRecursive;
                 break;
         }
         $this->baseQueryRaw = $this->baseQuery;
-        $this->rootPageUidsArr = GeneralUtility::intExplode(',', $this->rootPageUids);
+        $this->rootPageUidsArr = GeneralUtility::intExplode(',', (string)$this->rootPageUids);
 
 
         $this->setOrderingAndLimitation();
@@ -377,19 +444,19 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
         }
 
         $this->pages = $this->performSpecialOrderings($this->pages);
-        $this->pages['layout'] = $this->settings['layout'];
-        
+        $this->pages['layout'] = $this->settings['layout'] ?? null;
+
         // overview link
         $instructions = [
-            'parameter' => $this->settings['link'],
+            'parameter' => $this->settings['link'] ?? null,
         ];
         $link = $this->contentObject->typoLink_URL($instructions);
 
         $this->pages['link'] = $link;
-        $this->pages['linktext'] = $this->settings['linktext'];
+        $this->pages['linktext'] = $this->settings['linktext'] ?? null;
 
-        
-        return json_encode($this->pages);
+        return $this->responseFactory->createResponse()
+            ->withBody($this->streamFactory->createStream((string)json_encode($this->pages)));
     }
 
     protected function getPageData($pageInfo)
@@ -405,12 +472,12 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
 
         foreach ($mediaFields as $mediaField) {
             $newPageInfo[$mediaField] = [];
-            if (is_array($this->fileReferences[$newPageInfo['uid']][$mediaField])) {
+            if (is_array($this->fileReferences[$newPageInfo['uid']][$mediaField] ?? null)) {
 
                 foreach ($this->fileReferences[$newPageInfo['uid']][$mediaField] as $fileReference) {
                     $image = $this->imageService->getImage($fileReference['uid'], null, true);
                     $image = $this->getFileUtility()->processFile($image);
-                    $image['properties']['crop'] = json_decode($image['properties']['crop'], 1);
+                    $image['properties']['crop'] = json_decode((string)($image['properties']['crop'] ?? ''), true);
                     $newPageInfo[$mediaField][] = $image;
                 }
             }
@@ -486,7 +553,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
 
         foreach($this->allPages['pageInfo'] as $pageInfo) {
             if(isset($categories[$pageInfo['uid']]) || isset($categories[$pageInfo['l10n_parent']])) {
-                $cats = $categories[$pageInfo['l10n_parent']] ? $categories[$pageInfo['l10n_parent']] : $categories[$pageInfo['uid']];
+                $cats = !empty($categories[$pageInfo['l10n_parent']]) ? $categories[$pageInfo['l10n_parent']] : ($categories[$pageInfo['uid']] ?? []);
                 foreach($cats as $cat) {
                     $this->allPages['pageInfo'][$pageInfo['uid']]['categories'][] = [
                         'cat_id' => $cat['category_uid'],
@@ -500,7 +567,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
     protected function getAllFilterCategories($mode = 'selected')
     {
 
-        $selectedCategories = GeneralUtility::trimExplode(',', $this->settings['filterCategories'], true);
+        $selectedCategories = GeneralUtility::trimExplode(',', (string)($this->settings['filterCategories'] ?? ''), true);
         $allCategories = $this->categoryRepository->findAll();
         $return = array();
 
@@ -564,7 +631,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
 
         if (!empty($this->settings['orderBy'])) {
             if ($this->settings['orderBy'] === 'customField') {
-                $this->orderBy = $this->settings['orderByCustomField'] . ' ' . $this->orderDirection;
+                $this->orderBy = ($this->settings['orderByCustomField'] ?? '') . ' ' . $this->orderDirection;
             } else if($this->settings['orderBy'] === 'random') {
                 $this->orderBy = 'RAND()';
             } else {
@@ -583,7 +650,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
         //         $this->limit = $this->settings[offset''] . ',' . $this->settings['limit'];
         //     }
         // }
-        if(!empty($this->settings['orderByPlugin']) && $this->settings['source'] == 'custom' && $this->settings['customPages']) {
+        if(!empty($this->settings['orderByPlugin']) && ($this->settings['source'] ?? null) == 'custom' && !empty($this->settings['customPages'])) {
             $this->orderBy = "FIELD(uid, ".$this->settings['customPages'].") ASC";
         }
     }
@@ -606,7 +673,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
         $addWhereArr[] = 'p.starttime <= UNIX_TIMESTAMP()';
         $addWhereArr[] = 'IF(p.endtime = 0, true, (p.endtime >= UNIX_TIMESTAMP()))';
 
-        if ($this->settings['showNavHiddenItems'] != '1') {
+        if (($this->settings['showNavHiddenItems'] ?? null) != '1') {
             $addWhereArr[] = 'p.nav_hide = 0';
         }
 
@@ -614,7 +681,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
             $addWhereArr[] = "p.doktype IN (" . $this->settings['showDoktypes'] . ")";
         }
 
-        if ($this->settings['hideCurrentPage'] == '1') {
+        if (($this->settings['hideCurrentPage'] ?? null) == '1') {
             $specialAddWhereArr[] = " p.uid NOT IN (" . $this->currentPageUid . ")";
             
             if($this->sys_language_uid > 0) {
@@ -622,7 +689,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
             }
         }
         
-        if ($this->settings['ignoreUids']) {
+        if (!empty($this->settings['ignoreUids'])) {
             $specialAddWhereArr[] = " p.uid NOT IN (" . $this->settings['ignoreUids'] . ")";
 
             if($this->sys_language_uid > 0) {
@@ -631,13 +698,13 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
         }
 
 
-        if($this->settings['source'] == 'thisChildrenRecursively' || $this->settings['source'] == 'customChildrenRecursively') {
+        if(($this->settings['source'] ?? null) == 'thisChildrenRecursively' || ($this->settings['source'] ?? null) == 'customChildrenRecursively') {
             $specialAddWhereArr[] = " p.uid NOT IN (" . $this->rootPageUids . ")";
 
-            if($this->settings['recursionDepthFrom'] > 0) {
+            if(($this->settings['recursionDepthFrom'] ?? null) > 0) {
                 $specialAddWhereArr[] = " level >= " . (int)$this->settings['recursionDepthFrom'] . " ";
             }
-            if($this->settings['recursionDepth'] < 255) {
+            if(($this->settings['recursionDepth'] ?? null) < 255) {
                 $specialAddWhereArr[] = " level <= " . (int)$this->settings['recursionDepth'] . " ";
             }
         }
@@ -822,7 +889,7 @@ class TeaserController extends \TYPO3\CMS\Extbase\Mvc\Controller\ActionControlle
             $sorted[] = $page;
         }
         $limit = !empty($this->settings['limit']) ? $this->settings['limit'] : count($sorted);
-        $sorted = array_slice($sorted, $this->offset, $limit);
+        $sorted = array_slice($sorted, (int)$this->offset, (int)$limit);
         foreach($sorted as $page) {
             $newUids[$page['uid']] = $page['uid'];
         }

@@ -1,0 +1,12 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  GoWest\Sectioncontent\Controller\TeaserController:
+    public: true
+
+  GoWest\Sectioncontent\Utility\Settings:
+    public: true
+    shared: false

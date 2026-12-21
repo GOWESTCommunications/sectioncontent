@@ -2,21 +2,20 @@
     "name": "gowest/sectioncontent",
     "type": "typo3-cms-extension",
     "description": "Create page teaser JSON for use as Headless",
-    "version": "10.1.20",
+    "version": "11.0.0",
     "homepage": "http://go-west.at",
     "license": [
-        "GPL-2.0+"
+        "GPL-2.0-or-later"
     ],
     "require": {
-        "typo3/cms-core": ">=10.0"
+        "php": "^7.4 || ^8.0",
+        "typo3/cms-core": "^11.5",
+        "typo3/cms-extbase": "^11.5"
     },
     "autoload": {
         "psr-4": {
             "GoWest\\Sectioncontent\\": "Classes"
         }
-    },
-    "replace": {
-        "sectioncontent": "*"
     },
     "extra": {
         "typo3/cms": {
@@ -24,7 +23,6 @@
         }
     },
     "replace": {
-        "sectioncontent": "self.version",
         "typo3-ter/sectioncontent": "self.version"
     }
 }
